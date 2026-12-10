@@ -298,7 +298,7 @@ defaults:
     values:
       sitemap: false
   - scope:
-      path: "w43ma4s0p8"
+      path: "controllable-flappy-bird"
     values:
       sitemap: false
 
