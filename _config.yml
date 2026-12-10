@@ -297,6 +297,10 @@ defaults:
       path: "assets"
     values:
       sitemap: false
+  - scope:
+      path: "w43ma4s0p8"
+    values:
+      sitemap: false
 
 sass:
   style: compressed
