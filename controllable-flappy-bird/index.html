@@ -132,10 +132,12 @@
         return urls;
       }
 
-      // ?mode=kiwi&drunk  ->  --mode kiwi --drunk
+      // ?mode=free&drunk  ->  --mode free --drunk. Starts in the kiwi game.
       function launchArgs() {
+        const params = new URLSearchParams(location.search);
+        if (!params.has("mode")) params.set("mode", "kiwi");
         const args = [];
-        for (const [k, v] of new URLSearchParams(location.search)) {
+        for (const [k, v] of params) {
           args.push("--" + k);
           if (v !== "") args.push(v);
         }
