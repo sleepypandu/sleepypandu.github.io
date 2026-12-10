@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow, noarchive" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Fat Flying Bird</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #9cc3dd;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      canvas {
+        display: block;
+        position: fixed;
+        inset: 0;
+        outline: none;
+      }
+      #gate {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: linear-gradient(#7fb0d6, #d9ecf5);
+      }
+      #gate form {
+        background: #fff;
+        padding: 28px 32px;
+        border-radius: 12px;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.15);
+        width: 300px;
+      }
+      #gate h1 {
+        font-size: 20px;
+        margin: 0 0 14px;
+      }
+      #gate input[type="password"] {
+        width: 100%;
+        box-sizing: border-box;
+        font-size: 16px;
+        padding: 9px 10px;
+        border: 1px solid #bbb;
+        border-radius: 6px;
+      }
+      #gate label {
+        display: block;
+        font-size: 13px;
+        color: #555;
+        margin: 10px 0 14px;
+      }
+      #gate button {
+        width: 100%;
+        font-size: 16px;
+        padding: 9px;
+        border: 0;
+        border-radius: 6px;
+        background: #2f6b3a;
+        color: #fff;
+        cursor: pointer;
+      }
+      #gate button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      #msg {
+        font-size: 13px;
+        color: #a33;
+        min-height: 1.2em;
+        margin: 10px 0 0;
+      }
+      #keys {
+        font-size: 12px;
+        color: #666;
+        margin: 14px 0 0;
+        line-height: 1.5;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="gate">
+      <form id="form" autocomplete="off">
+        <h1>Fat Flying Bird</h1>
+        <input id="pw" type="password" placeholder="Password" autofocus />
+        <label><input id="remember" type="checkbox" /> Remember on this device</label>
+        <button id="go" type="submit">Fly</button>
+        <p id="msg"></p>
+        <p id="keys">Needs a desktop browser with a keyboard. Click the game once so it gets your key presses.</p>
+      </form>
+    </div>
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <script>
+      // The game (bird.js + bird.wasm + bird.data) ships only as game.bin:
+      // gzip, then AES-256-GCM with a key from PBKDF2-SHA256 of the password.
+      // Without the password the file is noise. Layout of game.bin:
+      //   "FFB1" | salt[16] | iv[12] | ciphertext
+      // and the plaintext is: u32 header length | JSON header | file bytes.
+      const ITERATIONS = 600000;
+      const $ = (id) => document.getElementById(id);
+      const KEY = "ffb-pw";
+
+      async function decrypt(buf, password) {
+        const bytes = new Uint8Array(buf);
+        const magic = new TextDecoder().decode(bytes.subarray(0, 4));
+        if (magic !== "FFB1") throw new Error("bad file");
+        const salt = bytes.subarray(4, 20);
+        const iv = bytes.subarray(20, 32);
+        const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+        const key = await crypto.subtle.deriveKey(
+          { name: "PBKDF2", salt, iterations: ITERATIONS, hash: "SHA-256" },
+          base,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["decrypt"]
+        );
+        const gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, bytes.subarray(32));
+        const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+        const view = new DataView(plain);
+        const headerLen = view.getUint32(0, true);
+        const header = JSON.parse(new TextDecoder().decode(new Uint8Array(plain, 4, headerLen)));
+        const urls = {};
+        let off = 4 + headerLen;
+        for (const f of header.files) {
+          urls[f.name] = URL.createObjectURL(new Blob([new Uint8Array(plain, off, f.size)], { type: f.type }));
+          off += f.size;
+        }
+        return urls;
+      }
+
+      // ?mode=kiwi&drunk  ->  --mode kiwi --drunk
+      function launchArgs() {
+        const args = [];
+        for (const [k, v] of new URLSearchParams(location.search)) {
+          args.push("--" + k);
+          if (v !== "") args.push(v);
+        }
+        return args;
+      }
+
+      function loadScript(src) {
+        return new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = src;
+          s.onload = resolve;
+          s.onerror = reject;
+          document.body.appendChild(s);
+        });
+      }
+
+      async function start(urls) {
+        const canvas = $("canvas");
+        await loadScript(urls["bird.js"]);
+        const mod = await createBird({
+          canvas,
+          arguments: launchArgs(),
+          locateFile: (path) => urls[path] || path,
+          print: (t) => console.log(t),
+          printErr: (t) => console.warn(t),
+        });
+        $("gate").remove();
+        canvas.focus();
+        const resize = () => mod._web_resize(window.innerWidth, window.innerHeight);
+        window.addEventListener("resize", resize);
+        resize();
+        // Keep arrows and space from scrolling the page.
+        window.addEventListener(
+          "keydown",
+          (e) => {
+            if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
+          },
+          { passive: false }
+        );
+      }
+
+      async function unlock(password, fromStorage) {
+        $("go").disabled = true;
+        $("msg").style.color = "#555";
+        $("msg").textContent = "Unlocking…";
+        try {
+          const res = await fetch("game.bin", { cache: "no-cache" });
+          if (!res.ok) throw new Error("download failed (" + res.status + ")");
+          let urls;
+          try {
+            urls = await decrypt(await res.arrayBuffer(), password);
+          } catch (e) {
+            if (fromStorage) localStorage.removeItem(KEY);
+            throw new Error("Wrong password.");
+          }
+          if ($("remember").checked) localStorage.setItem(KEY, password);
+          $("msg").textContent = "Loading…";
+          await start(urls);
+        } catch (e) {
+          $("msg").style.color = "#a33";
+          $("msg").textContent = e.message || String(e);
+          $("go").disabled = false;
+        }
+      }
+
+      $("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        unlock($("pw").value, false);
+      });
+      const saved = localStorage.getItem(KEY);
+      if (saved) {
+        $("remember").checked = true;
+        unlock(saved, true);
+      }
+    </script>
+  </body>
+</html>
