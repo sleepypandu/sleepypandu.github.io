@@ -116,7 +116,7 @@
           base,
           { name: "AES-GCM", length: 256 },
           false,
-          ["decrypt"],
+          ["decrypt"]
         );
         const gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, bytes.subarray(32));
         const plain = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
@@ -173,7 +173,7 @@
           (e) => {
             if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
           },
-          { passive: false },
+          { passive: false }
         );
       }
 
